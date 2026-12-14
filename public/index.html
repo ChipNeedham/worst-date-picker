@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sign up</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 2rem; }
+  .row { margin: 0 0 1rem; }
+  label { display: block; margin-bottom: 0.25rem; }
+
+  /* Mimic a native <input type="date"> so the gag stays hidden until clicked. */
+  .date { position: relative; display: inline-block; }
+  #birthday { width: 11em; padding-right: 22px; cursor: default; font: inherit; font-size: 13.333px; }
+  #birthday::placeholder { color: inherit; }
+  .date svg { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); pointer-events: none; }
+
+  .picker {
+    position: absolute; top: calc(100% + 2px); left: 0; z-index: 1;
+    background: #fff; border: 1px solid #bbb; border-radius: 4px;
+    box-shadow: 0 2px 8px rgba(0,0,0,.2); padding: 10px;
+    font-size: 13px; width: max-content;
+  }
+  .picker[hidden] { display: none; }
+  .reels { display: flex; gap: 6px; }
+  .reel { text-align: center; }
+  .reel small { display: block; color: #555; margin-bottom: 2px; }
+  .window {
+    position: relative; width: 56px; height: 84px; overflow: hidden;
+    border: 1px solid #999; background: #fafafa;
+  }
+  .reel.year .window { width: 64px; }
+  .window::after { /* payline */
+    content: ""; position: absolute; left: 0; right: 0; top: 28px; height: 28px;
+    border-top: 1px solid #c00; border-bottom: 1px solid #c00; pointer-events: none;
+  }
+  .strip { will-change: transform; }
+  .strip div { height: 28px; line-height: 28px; font-variant-numeric: tabular-nums; font-size: 15px; }
+  .reel label { display: block; margin-top: 4px; font-size: 12px; }
+  .actions { display: flex; gap: 6px; margin-top: 8px; }
+  .actions .spin { flex: 1; }
+  .status { margin-top: 6px; color: #444; min-height: 1.2em; max-width: 220px; }
+</style>
+</head>
+<body>
+<form id="form" novalidate>
+  <div class="row">
+    <label for="name">Name</label>
+    <input id="name" name="name" type="text" autocomplete="name">
+  </div>
+  <div class="row">
+    <label for="birthday">Birthday</label>
+    <div class="date">
+      <input id="birthday" name="birthday" type="text" placeholder="mm/dd/yyyy" readonly
+             aria-haspopup="dialog" aria-controls="picker">
+      <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M5 1v1h6V1h1v1h2.5c.3 0 .5.2.5.5v12c0 .3-.2.5-.5.5h-13a.5.5 0 0 1-.5-.5v-12c0-.3.2-.5.5-.5H4V1zm9 5H2v8h12zM4 7v2h2V7zm3 0v2h2V7zm3 0v2h2V7zm-6 3v2h2v-2zm3 0v2h2v-2z"/></svg>
+      <div class="picker" id="picker" role="dialog" aria-label="Choose birthday" hidden>
+        <div class="reels">
+          <div class="reel"><small>Month</small><div class="window"><div class="strip"></div></div><label><input type="checkbox"> Hold</label></div>
+          <div class="reel"><small>Day</small><div class="window"><div class="strip"></div></div><label><input type="checkbox"> Hold</label></div>
+          <div class="reel year"><small>Year</small><div class="window"><div class="strip"></div></div><label><input type="checkbox"> Hold</label></div>
+        </div>
+        <div class="actions">
+          <button type="button" class="spin">Spin</button>
+          <button type="button" class="use" disabled>Use date</button>
+        </div>
+        <div class="status" aria-live="polite">Press Spin to pick your birthday.</div>
+      </div>
+    </div>
+  </div>
+  <div class="row"><button type="submit">Submit</button></div>
+  <div class="row" id="result" aria-live="polite"></div>
+</form>
+
+<script>
+const ROW = 28;
+const thisYear = new Date().getFullYear();
+const reels = [
+  { min: 1, max: 12 },
+  { min: 1, max: 31 },
+  { min: thisYear - 100, max: thisYear },
+].map((r, i) => {
+  const el = document.querySelectorAll('.reel')[i];
+  return { ...r, strip: el.querySelector('.strip'), hold: el.querySelector('input'), value: rand(r.min, r.max) };
+});
+
+const input = document.getElementById('birthday');
+const picker = document.getElementById('picker');
+const spinBtn = picker.querySelector('.spin');
+const useBtn = picker.querySelector('.use');
+const status = picker.querySelector('.status');
+let spins = 0;
+let spinning = false;
+
+function rand(min, max) { return min + Math.floor(Math.random() * (max - min + 1)); }
+function fmt(reel, v) { return String(v).padStart(reel.max > 999 ? 4 : 2, '0'); }
+function wrap(reel, v) { const n = reel.max - reel.min + 1; return reel.min + ((v - reel.min) % n + n) % n; }
+
+// Shows `values` in the strip with the item at `index` on the payline.
+function render(reel, values, index, ms) {
+  reel.strip.innerHTML = values.map(v => `<div>${fmt(reel, v)}</div>`).join('');
+  reel.strip.style.transition = 'none';
+  reel.strip.style.transform = 'translateY(0)';
+  if (ms) {
+    reel.strip.offsetHeight; // commit the start position before animating
+    reel.strip.style.transition = `transform ${ms}ms cubic-bezier(.15,.6,.25,1)`;
+  }
+  reel.strip.style.transform = `translateY(${-(index - 1) * ROW}px)`;
+}
+
+function show(reel) {
+  render(reel, [reel.value - 1, reel.value, reel.value + 1].map(v => wrap(reel, v)), 1, 0);
+}
+
+function current() {
+  const [m, d, y] = reels.map(r => r.value);
+  const real = new Date(y, m - 1, d).getDate() === d;
+  return { m, d, y, real, text: reels.map(r => fmt(r, r.value)).join('/') };
+}
+
+function spin() {
+  if (spinning) return;
+  const live = reels.filter(r => !r.hold.checked);
+  if (!live.length) { status.textContent = 'Everything is held. Release a reel to spin.'; return; }
+  spinning = true;
+  spins++;
+  spinBtn.disabled = useBtn.disabled = true;
+  status.textContent = 'Spinning…';
+  let pending = live.length;
+  live.forEach((reel, i) => {
+    const from = reel.value;
+    reel.value = rand(reel.min, reel.max);
+    const filler = Array.from({ length: 24 + i * 10 }, () => rand(reel.min, reel.max));
+    const values = [wrap(reel, from - 1), from, ...filler, reel.value, wrap(reel, reel.value + 1)];
+    render(reel, values, values.length - 2, 1400 + i * 600);
+    reel.strip.addEventListener('transitionend', () => {
+      show(reel);
+      if (--pending === 0) settle();
+    }, { once: true });
+  });
+}
+
+function settle() {
+  spinning = false;
+  spinBtn.disabled = false;
+  const date = current();
+  const tries = `${spins} ${spins === 1 ? 'spin' : 'spins'}`;
+  if (!date.real) {
+    useBtn.disabled = true;
+    status.textContent = `${date.text} isn't a real day. Spin again. (${tries})`;
+  } else {
+    useBtn.disabled = false;
+    status.textContent = `${date.text}. Is that you? (${tries})`;
+  }
+}
+
+function open() { picker.hidden = false; }
+function close() { picker.hidden = true; }
+
+reels.forEach(show);
+input.addEventListener('click', () => (picker.hidden ? open() : close()));
+input.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ' || e.key === 'ArrowDown') { e.preventDefault(); open(); } });
+spinBtn.addEventListener('click', spin);
+useBtn.addEventListener('click', () => { input.value = current().text; close(); input.focus(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !picker.hidden) { close(); input.focus(); } });
+document.addEventListener('pointerdown', e => { if (!picker.hidden && !e.target.closest('.date')) close(); });
+
+document.getElementById('form').addEventListener('submit', e => {
+  e.preventDefault();
+  const name = document.getElementById('name').value.trim();
+  const result = document.getElementById('result');
+  if (!name || !input.value) { result.textContent = 'Please fill in your name and birthday.'; return; }
+  result.textContent = `Thanks, ${name}. Birthday saved as ${input.value} after ${spins} ${spins === 1 ? 'spin' : 'spins'}.`;
+});
+</script>
+</body>
+</html>

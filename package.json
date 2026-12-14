@@ -1,0 +1,13 @@
+{
+  "name": "slot-date-picker",
+  "version": "1.0.0",
+  "private": true,
+  "description": "A birthday form whose date picker is a slot machine.",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node server.js"
+  }
+}
